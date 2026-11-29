@@ -1,0 +1,323 @@
+
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <title>MQTT Connection Check</title>
+
+  <!-- MQTT JavaScript client -->
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+
+  <style>
+    body {
+      background: #101827;
+      color: white;
+      font-family: Arial, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+    }
+
+    .container {
+      background: #1e293b;
+      padding: 30px;
+      border-radius: 15px;
+      width: 90%;
+      max-width: 400px;
+      box-sizing: border-box;
+    }
+
+    h2 {
+      text-align: center;
+      margin-bottom: 25px;
+    }
+
+    input {
+      width: 100%;
+      padding: 12px;
+      margin: 8px 0 15px;
+      box-sizing: border-box;
+      border: 1px solid #475569;
+      border-radius: 8px;
+      background: #0f172a;
+      color: white;
+      font-size: 15px;
+    }
+
+    label {
+      font-size: 14px;
+      color: #cbd5e1;
+    }
+
+    button {
+      width: 100%;
+      padding: 13px;
+      border: none;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      margin-top: 10px;
+    }
+
+    #connectBtn {
+      background: #2563eb;
+      color: white;
+    }
+
+    #disconnectBtn {
+      background: #475569;
+      color: white;
+    }
+
+    button:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    #status {
+      text-align: center;
+      font-size: 24px;
+      font-weight: bold;
+      margin-top: 25px;
+    }
+
+    .connected {
+      color: #22c55e;
+    }
+
+    .disconnected {
+      color: #ef4444;
+    }
+
+    .connecting {
+      color: #facc15;
+    }
+
+    #details {
+      text-align: center;
+      font-size: 13px;
+      color: #94a3b8;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="container">
+
+    <h2>MQTT Broker Check</h2>
+
+    <label>Broker Host</label>
+    <input
+      id="host"
+      type="text"
+      placeholder="your-deployment.emqxsl.com"
+      autocomplete="off"
+    >
+
+    <label>Username</label>
+    <input
+      id="username"
+      type="text"
+      placeholder="MQTT username"
+      autocomplete="off"
+    >
+
+    <label>Password</label>
+    <input
+      id="password"
+      type="password"
+      placeholder="MQTT password"
+      autocomplete="new-password"
+    >
+
+    <button id="connectBtn">CONNECT</button>
+
+    <button id="disconnectBtn" disabled>
+      DISCONNECT
+    </button>
+
+    <div id="status" class="disconnected">
+      DISCONNECTED
+    </div>
+
+    <p id="details">
+      Inserisci le credenziali del broker
+    </p>
+
+  </div>
+
+  <script>
+    const hostInput = document.getElementById("host");
+    const usernameInput = document.getElementById("username");
+    const passwordInput = document.getElementById("password");
+
+    const connectBtn = document.getElementById("connectBtn");
+    const disconnectBtn = document.getElementById("disconnectBtn");
+
+    const status = document.getElementById("status");
+    const details = document.getElementById("details");
+
+    let client = null;
+    let connectionTimer = null;
+
+    function showStatus(text, className, message) {
+      status.textContent = text;
+      status.className = className;
+      details.textContent = message;
+    }
+
+    function disconnectClient() {
+      clearTimeout(connectionTimer);
+
+      if (client) {
+        const oldClient = client;
+        client = null;
+        oldClient.end(true);
+      }
+
+      showStatus(
+        "DISCONNECTED",
+        "disconnected",
+        "Connessione chiusa"
+      );
+
+      connectBtn.disabled = false;
+      disconnectBtn.disabled = true;
+    }
+
+    connectBtn.addEventListener("click", function () {
+
+      if (client) {
+        client.end(true);
+        client = null;
+      }
+
+      clearTimeout(connectionTimer);
+
+      let host = hostInput.value.trim();
+
+      // Accetta anche un host copiato con protocollo
+      host = host.replace(/^wss?:\/\//i, "");
+      host = host.split("/")[0];
+      host = host.replace(/:\d+$/, "");
+
+      const username = usernameInput.value.trim();
+      const password = passwordInput.value;
+
+      if (!host || !username || !password) {
+        showStatus(
+          "DISCONNECTED",
+          "disconnected",
+          "Inserisci host, username e password"
+        );
+        return;
+      }
+
+      showStatus(
+        "CONNECTING...",
+        "connecting",
+        "Tentativo di connessione al broker"
+      );
+
+      connectBtn.disabled = true;
+      disconnectBtn.disabled = false;
+
+      const url = "wss://" + host + ":8084/mqtt";
+
+      const attempt = mqtt.connect(url, {
+        clientId:
+          "web_check_" +
+          Math.random().toString(16).substring(2, 12),
+
+        username: username,
+        password: password,
+
+        clean: true,
+        connectTimeout: 10000,
+        reconnectPeriod: 0,
+        protocolVersion: 4
+      });
+
+      client = attempt;
+
+      attempt.on("connect", function () {
+        if (client !== attempt) return;
+
+        clearTimeout(connectionTimer);
+
+        showStatus(
+          "CONNECTED",
+          "connected",
+          "Connessione MQTT attiva"
+        );
+
+        connectBtn.disabled = true;
+        disconnectBtn.disabled = false;
+      });
+
+      attempt.on("error", function () {
+        if (client !== attempt) return;
+
+        clearTimeout(connectionTimer);
+
+        client = null;
+        attempt.end(true);
+
+        showStatus(
+          "DISCONNECTED",
+          "disconnected",
+          "Connessione fallita. Controlla host e credenziali."
+        );
+
+        connectBtn.disabled = false;
+        disconnectBtn.disabled = true;
+      });
+
+      attempt.on("close", function () {
+        if (client !== attempt) return;
+
+        client = null;
+
+        showStatus(
+          "DISCONNECTED",
+          "disconnected",
+          "Connessione chiusa"
+        );
+
+        connectBtn.disabled = false;
+        disconnectBtn.disabled = true;
+      });
+
+      connectionTimer = setTimeout(function () {
+        if (client === attempt && !attempt.connected) {
+          client = null;
+          attempt.end(true);
+
+          showStatus(
+            "DISCONNECTED",
+            "disconnected",
+            "Timeout: broker non raggiungibile"
+          );
+
+          connectBtn.disabled = false;
+          disconnectBtn.disabled = true;
+        }
+      }, 12000);
+
+    });
+
+    disconnectBtn.addEventListener(
+      "click",
+      disconnectClient
+    );
+
+  </script>
+
+</body>
+</html>
